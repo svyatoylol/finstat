@@ -11,6 +11,7 @@ type Transaction struct {
 	ID       int64
 	UserID   int64
 	Type     TransactionType
-	Amount   float64
+	Amount   Money
 	Category string
+	Date     string // YYYY-MM-DD, or empty for a legacy transaction with an unknown date.
 }

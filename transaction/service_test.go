@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"context"
+	"strconv"
 	"testing"
 )
 
@@ -11,9 +12,9 @@ func TestServiceGetBalance(t *testing.T) {
 	ctx := context.Background()
 
 	for _, tx := range []Transaction{
-		{UserID: 7, Type: Incoming, Amount: 250.50, Category: "salary"},
-		{UserID: 7, Type: Outgoing, Amount: 50.25, Category: "food"},
-		{UserID: 8, Type: Incoming, Amount: 1000, Category: "salary"},
+		{UserID: 7, Type: Incoming, Amount: mustAmount(t, "250.50"), Category: "salary"},
+		{UserID: 7, Type: Outgoing, Amount: mustAmount(t, "50.25"), Category: "food"},
+		{UserID: 8, Type: Incoming, Amount: mustAmount(t, "1000"), Category: "salary"},
 	} {
 		if _, err := service.AddTransaction(ctx, tx); err != nil {
 			t.Fatalf("add transaction: %v", err)
@@ -24,8 +25,8 @@ func TestServiceGetBalance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get balance: %v", err)
 	}
-	if balance != 200.25 {
-		t.Fatalf("expected balance 200.25, got %.2f", balance)
+	if balance.String() != "200.25" {
+		t.Fatalf("expected balance 200.25, got %s", balance)
 	}
 }
 
@@ -37,7 +38,7 @@ func TestMemoryRepositoryGetFilteredPagination(t *testing.T) {
 		if _, err := repo.Add(ctx, Transaction{
 			UserID: 1,
 			Type:   Incoming,
-			Amount: float64(i + 1),
+			Amount: mustAmount(t, strconv.Itoa(i+1)),
 		}); err != nil {
 			t.Fatalf("add transaction %d: %v", i, err)
 		}
@@ -67,6 +68,15 @@ func TestMemoryRepositoryGetFilteredPagination(t *testing.T) {
 	if len(page) != 2 || page[0].ID != 3 || page[1].ID != 4 {
 		t.Fatalf("unexpected second page: %#v", page)
 	}
+}
+
+func mustAmount(t *testing.T, value string) Money {
+	t.Helper()
+	amount, err := ParseAmount(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return amount
 }
 
 func pointer[T any](value T) *T {

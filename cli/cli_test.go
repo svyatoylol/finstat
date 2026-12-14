@@ -39,12 +39,23 @@ func TestExecuteCommand(t *testing.T) {
 	}
 
 	// Add transaction
-	ExecuteCommand(ctx, ParsedCommand{Name: "Add_Incoming", Args: []string{"500", "salary"}}, svc, sess)
+	ExecuteCommand(ctx, ParseCommand("Add_Incoming 500 salary 2024-02-29"), svc, sess)
 
 	// Check balance
 	bal, err := svc.GetBalance(ctx, 42)
-	if err != nil || bal != 500 {
-		t.Fatalf("expected balance 500, got %.2f (err: %v)", bal, err)
+	if err != nil || bal.String() != "500.00" {
+		t.Fatalf("expected balance 500, got %s (err: %v)", bal, err)
+	}
+
+	report, err := svc.GetMonthlyReport(ctx, 42, "2024-02")
+	if err != nil || report.Income.String() != "500.00" {
+		t.Fatalf("expected February income 500, got %+v (err: %v)", report, err)
+	}
+
+	ExecuteCommand(ctx, ParseCommand("Edit_Transaction 1 550 salary"), svc, sess)
+	edited, err := svc.GetByID(ctx, 42, 1)
+	if err != nil || edited.Date != "2024-02-29" || edited.Amount.String() != "550.00" {
+		t.Fatalf("expected updated amount and original date, got %+v (err: %v)", edited, err)
 	}
 }
 

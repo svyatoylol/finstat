@@ -16,21 +16,23 @@ type Server struct {
 
 type transactionRequest struct {
 	Type     transaction.TransactionType `json:"type"`
-	Amount   float64                     `json:"amount"`
+	Amount   transaction.Money           `json:"amount"`
 	Category string                      `json:"category"`
+	Date     string                      `json:"date"`
 }
 
 type transactionResponse struct {
 	ID       int64                       `json:"id"`
 	UserID   int64                       `json:"user_id"`
 	Type     transaction.TransactionType `json:"type"`
-	Amount   float64                     `json:"amount"`
+	Amount   transaction.Money           `json:"amount"`
 	Category string                      `json:"category"`
+	Date     *string                     `json:"date"`
 }
 
 type balanceResponse struct {
-	UserID  int64   `json:"user_id"`
-	Balance float64 `json:"balance"`
+	UserID  int64             `json:"user_id"`
+	Balance transaction.Money `json:"balance"`
 }
 
 type errorResponse struct {
@@ -43,6 +45,7 @@ func NewHandler(service *transaction.Service) http.Handler {
 	mux.HandleFunc("/transactions", server.transactions)
 	mux.HandleFunc("/transactions/", server.transaction)
 	mux.HandleFunc("/balance", server.balance)
+	mux.HandleFunc("/reports/monthly", server.monthlyReport)
 	return mux
 }
 
@@ -116,6 +119,25 @@ func (s *Server) balance(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, balanceResponse{UserID: userID, Balance: balance})
 }
 
+func (s *Server) monthlyReport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	userID, err := userIDFromRequest(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	report, err := s.service.GetMonthlyReport(r.Context(), userID, r.URL.Query().Get("month"))
+	if err != nil {
+		s.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 func (s *Server) listTransactions(w http.ResponseWriter, r *http.Request, userID int64) {
 	limit, err := queryInt(r, "limit", transaction.DefaultPageSize)
 	if err != nil || limit <= 0 {
@@ -132,6 +154,8 @@ func (s *Server) listTransactions(w http.ResponseWriter, r *http.Request, userID
 		UserID:  userID,
 		Limit:   limit,
 		AfterID: afterID,
+		From:    r.URL.Query().Get("from"),
+		To:      r.URL.Query().Get("to"),
 	}
 
 	if typeValue := r.URL.Query().Get("type"); typeValue != "" {
@@ -168,7 +192,7 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request, userI
 	}
 
 	created, err := s.service.AddTransaction(r.Context(), transaction.Transaction{
-		UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category,
+		UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date,
 	})
 	if err != nil {
 		s.writeServiceError(w, err)
@@ -185,7 +209,7 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request, userI
 	}
 
 	updated, err := s.service.UpdateTransaction(r.Context(), userID, transaction.Transaction{
-		ID: id, UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category,
+		ID: id, UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date,
 	})
 	if err != nil {
 		s.writeServiceError(w, err)
@@ -228,6 +252,9 @@ func decodeJSON(r *http.Request, value any) error {
 	}
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(value); err != nil {
+		if errors.Is(err, transaction.ErrInvalidAmount) {
+			return err
+		}
 		return errors.New("invalid JSON body")
 	}
 	return nil
@@ -237,7 +264,9 @@ func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, transaction.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrInvalidType):
+	case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrInvalidType),
+		errors.Is(err, transaction.ErrInvalidDate), errors.Is(err, transaction.ErrInvalidPeriod),
+		errors.Is(err, transaction.ErrInvalidMonth):
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))
@@ -245,7 +274,11 @@ func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
 }
 
 func toResponse(t transaction.Transaction) transactionResponse {
-	return transactionResponse{ID: t.ID, UserID: t.UserID, Type: t.Type, Amount: t.Amount, Category: t.Category}
+	response := transactionResponse{ID: t.ID, UserID: t.UserID, Type: t.Type, Amount: t.Amount, Category: t.Category}
+	if t.Date != "" {
+		response.Date = &t.Date
+	}
+	return response
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

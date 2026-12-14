@@ -44,7 +44,7 @@ func TestFullUserScenario(t *testing.T) {
 	}
 	var t1 transactionResponse
 	_ = json.NewDecoder(resp.Body).Decode(&t1)
-	if t1.ID != 1 || t1.Amount != 50000 {
+	if t1.ID != 1 || t1.Amount.String() != "50000.00" {
 		t.Fatalf("unexpected transaction: %+v", t1)
 	}
 
@@ -61,8 +61,8 @@ func TestFullUserScenario(t *testing.T) {
 	}
 	var bal balanceResponse
 	_ = json.NewDecoder(resp.Body).Decode(&bal)
-	if bal.Balance != 38000 {
-		t.Fatalf("expected balance 38000, got %.2f", bal.Balance)
+	if bal.Balance.String() != "38000.00" {
+		t.Fatalf("expected balance 38000, got %s", bal.Balance)
 	}
 
 	// 5. Валидация: отрицательная сумма
@@ -81,8 +81,8 @@ func TestFullUserScenario(t *testing.T) {
 	resp = doReq(http.MethodGet, "/balance", "", "1")
 	var balAfter balanceResponse
 	_ = json.NewDecoder(resp.Body).Decode(&balAfter)
-	if balAfter.Balance != 50000 {
-		t.Fatalf("expected balance 50000, got %.2f", balAfter.Balance)
+	if balAfter.Balance.String() != "50000.00" {
+		t.Fatalf("expected balance 50000, got %s", balAfter.Balance)
 	}
 
 	// 8. Несуществующая транзакция -> 404

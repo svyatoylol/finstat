@@ -30,6 +30,10 @@ func ExecuteCommand(ctx context.Context, cmd ParsedCommand, svc *transaction.Ser
 		handleListByType(ctx, cmd.Args, svc, sess)
 	case "All_By_Category":
 		handleListByCategory(ctx, cmd.Args, svc, sess)
+	case "All_By_Period":
+		handleListByPeriod(ctx, cmd.Args, svc, sess)
+	case "Monthly_Report":
+		handleMonthlyReport(ctx, cmd.Args, svc, sess)
 	case "Delete_Transaction":
 		handleDeleteTransaction(ctx, cmd.Args, svc, sess)
 	case "Edit_Transaction":
@@ -46,9 +50,12 @@ func printError(err error) {
 	case errors.Is(err, transaction.ErrNotFound):
 		fmt.Println("transaction not found")
 	case errors.Is(err, transaction.ErrInvalidAmount):
-		fmt.Println("amount must be positive")
+		fmt.Println(err)
 	case errors.Is(err, transaction.ErrInvalidType):
 		fmt.Println("invalid transaction type")
+	case errors.Is(err, transaction.ErrInvalidDate), errors.Is(err, transaction.ErrInvalidPeriod),
+		errors.Is(err, transaction.ErrInvalidMonth):
+		fmt.Println(err)
 	case errors.Is(err, context.DeadlineExceeded):
 		fmt.Println("request timed out, try again")
 	default:

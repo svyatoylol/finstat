@@ -2,6 +2,8 @@ package transaction
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 )
 
@@ -61,6 +63,12 @@ func (r *memoryRepository) GetFiltered(_ context.Context, f Filter) ([]Transacti
 		if f.AfterID > 0 && tx.ID <= f.AfterID {
 			continue
 		}
+		if (f.From != "" || f.To != "") && tx.Date == "" {
+			continue
+		}
+		if (f.From != "" && tx.Date < f.From) || (f.To != "" && tx.Date > f.To) {
+			continue
+		}
 		filtered = append(filtered, tx)
 		if len(filtered) >= limit {
 			break
@@ -69,22 +77,58 @@ func (r *memoryRepository) GetFiltered(_ context.Context, f Filter) ([]Transacti
 	return filtered, nil
 }
 
-func (r *memoryRepository) GetBalance(_ context.Context, userID int64) (float64, error) {
+func (r *memoryRepository) GetBalance(_ context.Context, userID int64) (Money, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	var balance float64
+	var balance Money
 	for _, tx := range r.data {
 		if tx.UserID != userID {
 			continue
 		}
 		if tx.Type == Incoming {
-			balance += tx.Amount
+			balance = balance.add(tx.Amount)
 		} else if tx.Type == Outgoing {
-			balance -= tx.Amount
+			balance = balance.sub(tx.Amount)
 		}
 	}
 	return balance, nil
+}
+
+func (r *memoryRepository) GetMonthlyTotals(_ context.Context, userID int64, from, to string) (MonthlyReport, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var income, expenses Money
+	byCategory := make(map[string]CategoryTotals)
+	for _, tx := range r.data {
+		if tx.UserID != userID || tx.Date < from || tx.Date > to {
+			continue
+		}
+		category := byCategory[tx.Category]
+		category.Category = tx.Category
+		switch tx.Type {
+		case Incoming:
+			category.Income = category.Income.add(tx.Amount)
+			income = income.add(tx.Amount)
+		case Outgoing:
+			category.Expenses = category.Expenses.add(tx.Amount)
+			expenses = expenses.add(tx.Amount)
+		}
+		byCategory[tx.Category] = category
+	}
+
+	categories := make([]CategoryTotals, 0, len(byCategory))
+	for _, category := range byCategory {
+		categories = append(categories, category)
+	}
+	slices.SortFunc(categories, func(a, b CategoryTotals) int {
+		return strings.Compare(a.Category, b.Category)
+	})
+	return MonthlyReport{
+		Income: income, Expenses: expenses, Net: income.sub(expenses),
+		Categories: categories,
+	}, nil
 }
 
 func (r *memoryRepository) Delete(_ context.Context, userID, id int64) error {
@@ -107,6 +151,9 @@ func (r *memoryRepository) Update(_ context.Context, userID int64, t Transaction
 	for i, tx := range r.data {
 		if tx.ID == t.ID && tx.UserID == userID {
 			t.UserID = userID
+			if t.Date == "" {
+				t.Date = tx.Date
+			}
 			r.data[i] = t
 			return t, nil
 		}

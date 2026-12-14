@@ -39,7 +39,7 @@ func main() {
 	}
 
 	migrationCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_, err = db.ExecContext(migrationCtx, migrations.InitialMigration)
+	err = migrations.Apply(migrationCtx, db)
 	cancel()
 	if err != nil {
 		log.Fatalf("apply migrations: %v", err)

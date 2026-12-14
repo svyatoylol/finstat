@@ -19,20 +19,20 @@ func NewPostgresRepository(db *sql.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
 
-const selectColumns = `id, user_id, type, amount, category`
+const selectColumns = `id, user_id, type, amount, category, COALESCE(to_char(operation_date, 'YYYY-MM-DD'), '')`
 
 func scanTransaction(row interface{ Scan(...any) error }) (Transaction, error) {
 	var t Transaction
-	err := row.Scan(&t.ID, &t.UserID, &t.Type, &t.Amount, &t.Category)
+	err := row.Scan(&t.ID, &t.UserID, &t.Type, &t.Amount, &t.Category, &t.Date)
 	return t, err
 }
 
 func (r *PostgresRepository) Add(ctx context.Context, t Transaction) (Transaction, error) {
-	const q = `INSERT INTO transactions (user_id, type, amount, category)
-	           VALUES ($1, $2, $3, $4)
+	const q = `INSERT INTO transactions (user_id, type, amount, category, operation_date)
+	           VALUES ($1, $2, $3, $4, NULLIF($5, '')::date)
 	           RETURNING ` + selectColumns
 
-	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.UserID, t.Type, t.Amount, t.Category))
+	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.UserID, t.Type, t.Amount, t.Category, t.Date))
 	if err != nil {
 		return Transaction{}, fmt.Errorf("insert transaction: %w", err)
 	}
@@ -68,6 +68,14 @@ func (r *PostgresRepository) GetFiltered(ctx context.Context, f Filter) ([]Trans
 		args = append(args, f.AfterID)
 		query += fmt.Sprintf(" AND id > $%d", len(args))
 	}
+	if f.From != "" {
+		args = append(args, f.From)
+		query += fmt.Sprintf(" AND operation_date >= $%d::date", len(args))
+	}
+	if f.To != "" {
+		args = append(args, f.To)
+		query += fmt.Sprintf(" AND operation_date <= $%d::date", len(args))
+	}
 	query += " ORDER BY id"
 	limit := f.Limit
 	if limit <= 0 {
@@ -96,18 +104,56 @@ func (r *PostgresRepository) GetFiltered(ctx context.Context, f Filter) ([]Trans
 	return results, nil
 }
 
-func (r *PostgresRepository) GetBalance(ctx context.Context, userID int64) (float64, error) {
+func (r *PostgresRepository) GetBalance(ctx context.Context, userID int64) (Money, error) {
 	const q = `SELECT COALESCE(SUM(CASE
 		WHEN type = 'incoming' THEN amount
 		WHEN type = 'outgoing' THEN -amount
 		ELSE 0
 	END), 0) FROM transactions WHERE user_id = $1`
 
-	var balance float64
+	var balance Money
 	if err := r.db.QueryRowContext(ctx, q, userID).Scan(&balance); err != nil {
-		return 0, fmt.Errorf("get balance: %w", err)
+		return Money{}, fmt.Errorf("get balance: %w", err)
 	}
 	return balance, nil
+}
+
+func (r *PostgresRepository) GetMonthlyTotals(ctx context.Context, userID int64, from, to string) (MonthlyReport, error) {
+	const q = `WITH totals AS (
+		SELECT GROUPING(category) = 1 AS is_total, COALESCE(category, '') AS category,
+		       COALESCE(SUM(amount) FILTER (WHERE type = 'incoming'), 0) AS income,
+		       COALESCE(SUM(amount) FILTER (WHERE type = 'outgoing'), 0) AS expenses
+		FROM transactions
+		WHERE user_id = $1 AND operation_date BETWEEN $2::date AND $3::date
+		GROUP BY GROUPING SETS ((category), ())
+	)
+	SELECT is_total, category, income, expenses, income - expenses
+	FROM totals ORDER BY category COLLATE "C"`
+
+	rows, err := r.db.QueryContext(ctx, q, userID, from, to)
+	if err != nil {
+		return MonthlyReport{}, fmt.Errorf("query monthly report: %w", err)
+	}
+	defer rows.Close()
+
+	report := MonthlyReport{Categories: []CategoryTotals{}}
+	for rows.Next() {
+		var isTotal bool
+		var category CategoryTotals
+		var net Money
+		if err := rows.Scan(&isTotal, &category.Category, &category.Income, &category.Expenses, &net); err != nil {
+			return MonthlyReport{}, fmt.Errorf("scan monthly report: %w", err)
+		}
+		if isTotal {
+			report.Income, report.Expenses, report.Net = category.Income, category.Expenses, net
+		} else {
+			report.Categories = append(report.Categories, category)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return MonthlyReport{}, fmt.Errorf("iterate monthly report: %w", err)
+	}
+	return report, nil
 }
 
 func (r *PostgresRepository) Delete(ctx context.Context, userID, id int64) error {
@@ -128,11 +174,12 @@ func (r *PostgresRepository) Delete(ctx context.Context, userID, id int64) error
 }
 
 func (r *PostgresRepository) Update(ctx context.Context, userID int64, t Transaction) (Transaction, error) {
-	const q = `UPDATE transactions SET type = $1, amount = $2, category = $3
-	           WHERE id = $4 AND user_id = $5
+	const q = `UPDATE transactions SET type = $1, amount = $2, category = $3,
+	               operation_date = COALESCE(NULLIF($4, '')::date, operation_date)
+	           WHERE id = $5 AND user_id = $6
 	           RETURNING ` + selectColumns
 
-	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.Type, t.Amount, t.Category, t.ID, userID))
+	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.Type, t.Amount, t.Category, t.Date, t.ID, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Transaction{}, ErrNotFound
 	}

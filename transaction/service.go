@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+	"time"
 )
 
 var (
-	ErrInvalidAmount = errors.New("amount must be positive")
 	ErrInvalidType   = errors.New("invalid transaction type")
+	ErrInvalidDate   = errors.New("date must be a valid YYYY-MM-DD")
+	ErrInvalidPeriod = errors.New("from must be on or before to")
+	ErrInvalidMonth  = errors.New("month must be a valid YYYY-MM")
 )
 
 type Service struct {
@@ -21,19 +23,22 @@ func NewService(repo Repository) *Service {
 }
 
 func validate(t Transaction) error {
-	if t.Amount <= 0 || math.IsNaN(t.Amount) || math.IsInf(t.Amount, 0) {
+	if !t.Amount.validTransactionAmount() {
 		return ErrInvalidAmount
 	}
 	if t.Type != Incoming && t.Type != Outgoing {
 		return ErrInvalidType
 	}
+	if t.Date != "" && !validDate(t.Date) {
+		return ErrInvalidDate
+	}
 	return nil
 }
 
-func (s *Service) GetBalance(ctx context.Context, userID int64) (float64, error) {
+func (s *Service) GetBalance(ctx context.Context, userID int64) (Money, error) {
 	balance, err := s.repo.GetBalance(ctx, userID)
 	if err != nil {
-		return 0, fmt.Errorf("get balance: %w", err)
+		return Money{}, fmt.Errorf("get balance: %w", err)
 	}
 	return balance, nil
 }
@@ -41,6 +46,9 @@ func (s *Service) GetBalance(ctx context.Context, userID int64) (float64, error)
 func (s *Service) AddTransaction(ctx context.Context, t Transaction) (Transaction, error) {
 	if err := validate(t); err != nil {
 		return Transaction{}, err
+	}
+	if t.Date == "" {
+		t.Date = time.Now().Format(time.DateOnly)
 	}
 	return s.repo.Add(ctx, t)
 }
@@ -50,7 +58,18 @@ func (s *Service) GetAllByType(ctx context.Context, userID int64, tType Transact
 }
 
 func (s *Service) GetFiltered(ctx context.Context, f Filter) ([]Transaction, error) {
+	if (f.From != "" && !validDate(f.From)) || (f.To != "" && !validDate(f.To)) {
+		return nil, ErrInvalidDate
+	}
+	if f.From != "" && f.To != "" && f.From > f.To {
+		return nil, ErrInvalidPeriod
+	}
 	return s.repo.GetFiltered(ctx, f)
+}
+
+func validDate(value string) bool {
+	date, err := time.Parse(time.DateOnly, value)
+	return err == nil && date.Year() > 0 && date.Format(time.DateOnly) == value
 }
 
 func (s *Service) GetAllPage(ctx context.Context, userID int64, limit int, afterID int64) ([]Transaction, error) {

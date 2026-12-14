@@ -54,7 +54,7 @@ func handleCheckBalance(ctx context.Context, svc *transaction.Service, sess *Ses
 		printError(err)
 		return
 	}
-	fmt.Printf("Balance: %.2f\n", balance)
+	fmt.Printf("Balance: %s\n", balance)
 }
 
 func handleListByType(ctx context.Context, args []string, svc *transaction.Service, sess *Session) {
@@ -103,12 +103,56 @@ func handleListByCategory(ctx context.Context, args []string, svc *transaction.S
 	printTransactions(txs)
 }
 
+func handleListByPeriod(ctx context.Context, args []string, svc *transaction.Service, sess *Session) {
+	if len(args) < 2 {
+		fmt.Println("usage: All_By_Period <from> <to> [limit] [after_id]")
+		return
+	}
+	limit, afterID, err := parsePageArgs(args, 2)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	txs, err := svc.GetFiltered(ctx, transaction.Filter{
+		UserID: sess.UserID, From: args[0], To: args[1], Limit: limit, AfterID: afterID,
+	})
+	if err != nil {
+		printError(err)
+		return
+	}
+	printTransactions(txs)
+}
+
+func handleMonthlyReport(ctx context.Context, args []string, svc *transaction.Service, sess *Session) {
+	if len(args) != 1 {
+		fmt.Println("usage: Monthly_Report <YYYY-MM>")
+		return
+	}
+	report, err := svc.GetMonthlyReport(ctx, sess.UserID, args[0])
+	if err != nil {
+		printError(err)
+		return
+	}
+	fmt.Printf("%s  Income: %s  Expenses: %s  Net: %s\n", report.Month, report.Income, report.Expenses, report.Net)
+	for _, category := range report.Categories {
+		name := category.Category
+		if name == "" {
+			name = "(uncategorized)"
+		}
+		fmt.Printf("%s  Income: %s  Expenses: %s\n", name, category.Income, category.Expenses)
+	}
+}
+
 func printTransactions(txs []transaction.Transaction) {
 	if len(txs) == 0 {
 		fmt.Println("no transactions found")
 		return
 	}
 	for _, t := range txs {
-		fmt.Printf("#%d  %-8s  %.2f  %s\n", t.ID, t.Type, t.Amount, t.Category)
+		date := t.Date
+		if date == "" {
+			date = "-"
+		}
+		fmt.Printf("#%d  %-8s  %s  %s  %s\n", t.ID, t.Type, t.Amount, t.Category, date)
 	}
 }

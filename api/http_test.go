@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestTransactionsCRUD(t *testing.T) {
 	service := transaction.NewService(transaction.NewMemoryRepository())
 	handler := NewHandler(service)
 
+	before := time.Now().Format(time.DateOnly)
 	create := request(t, handler, http.MethodPost, "/transactions", `{"type":"incoming","amount":100,"category":"salary"}`)
+	after := time.Now().Format(time.DateOnly)
 	if create.Code != http.StatusCreated {
 		t.Fatalf("create status: got %d, want %d", create.Code, http.StatusCreated)
 	}
@@ -22,6 +25,9 @@ func TestTransactionsCRUD(t *testing.T) {
 	decode(t, create, &created)
 	if created.ID != 1 || created.UserID != 7 {
 		t.Fatalf("unexpected created transaction: %+v", created)
+	}
+	if created.Date == nil || (*created.Date != before && *created.Date != after) {
+		t.Fatalf("default date = %v, want today's date (%s or %s)", created.Date, before, after)
 	}
 
 	list := request(t, handler, http.MethodGet, "/transactions?limit=10", "")
@@ -83,7 +89,7 @@ func TestListTransactionsFiltering(t *testing.T) {
 	catOnly := request(t, handler, http.MethodGet, "/transactions?category=bonus", "")
 	var catList []transactionResponse
 	decode(t, catOnly, &catList)
-	if len(catList) != 1 || catList[0].Amount != 200 {
+	if len(catList) != 1 || catList[0].Amount.String() != "200.00" {
 		t.Fatalf("expected 1 bonus transaction, got %+v", catList)
 	}
 

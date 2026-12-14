@@ -150,11 +150,24 @@ go test -v ./...
 | Метод | Путь | Описание |
 |---|---|---|
 | `GET` | `/balance` | Получение текущего финансового баланса пользователя |
+| `GET` | `/reports/monthly?month=YYYY-MM` | Сводка доходов и расходов за календарный месяц |
 | `GET` | `/transactions` | Получение списка транзакций с поддержкой пагинации и фильтров |
 | `POST` | `/transactions` | Создание новой транзакции (доход / расход) |
 | `GET` | `/transactions/{id}` | Получение конкретной транзакции по ID |
 | `PUT` | `/transactions/{id}` | Обновление существующей транзакции |
 | `DELETE` | `/transactions/{id}` | Удаление транзакции |
+
+Поле `date` задаёт календарную дату операции в формате `YYYY-MM-DD`. При создании
+без даты используется текущий день по локальному времени сервера (или процесса CLI).
+При обновлении без даты сохраняется прежнее значение.
+
+Поле `amount` передаётся числом в основных единицах валюты, например `1500.50`.
+Допустимы суммы от `0.01` до `999999999999.99` с точностью до копейки.
+API возвращает `400 Bad Request` для суммы, которую пришлось бы округлить.
+
+У операций, записанных до появления даты, API возвращает `"date": null`. Такие
+операции видны в списке без фильтра по датам и учитываются в общем балансе. Чтобы
+включить их в отчёт, укажите фактическую дату при редактировании.
 
 ---
 
@@ -168,7 +181,8 @@ curl -i -X POST http://localhost:8080/transactions \
   -d '{
     "type": "incoming",
     "amount": 75000.00,
-    "category": "salary"
+    "category": "salary",
+    "date": "2026-12-01"
   }'
 ```
 **Ответ `201 Created`:**
@@ -178,7 +192,8 @@ curl -i -X POST http://localhost:8080/transactions \
   "user_id": 1,
   "type": "incoming",
   "amount": 75000,
-  "category": "salary"
+  "category": "salary",
+  "date": "2026-12-01"
 }
 ```
 
@@ -190,7 +205,8 @@ curl -i -X POST http://localhost:8080/transactions \
   -d '{
     "type": "outgoing",
     "amount": 1500.50,
-    "category": "groceries"
+    "category": "groceries",
+    "date": "2026-12-15"
   }'
 ```
 
@@ -211,12 +227,13 @@ curl -i -X GET http://localhost:8080/balance \
 Параметры запроса (Query Params):
 * `type` — фильтр по типу (`incoming` или `outgoing`).
 * `category` — фильтр по названию категории.
+* `from` и `to` — даты начала и конца периода (`YYYY-MM-DD`), обе границы включены. Можно указать только одну из них.
 * `limit` — размер страницы (по умолчанию `100`).
 * `after_id` — ID транзакции, после которой запрашивать следующую порцию (курсор).
 
 *Пример (доходы по категории "salary"):*
 ```bash
-curl -i -X GET "http://localhost:8080/transactions?type=incoming&category=salary&limit=10" \
+curl -i -X GET "http://localhost:8080/transactions?type=incoming&category=salary&from=2026-12-01&to=2026-12-31&limit=10" \
   -H "X-User-ID: 1"
 ```
 **Ответ `200 OK`:**
@@ -227,7 +244,8 @@ curl -i -X GET "http://localhost:8080/transactions?type=incoming&category=salary
     "user_id": 1,
     "type": "incoming",
     "amount": 75000,
-    "category": "salary"
+    "category": "salary",
+    "date": "2026-12-01"
   }
 ]
 ```
@@ -251,6 +269,30 @@ curl -i -X DELETE http://localhost:8080/transactions/1 \
 ```
 **Ответ `204 No Content`**.
 
+#### 7. Месячная сводка
+
+```bash
+curl -i "http://localhost:8080/reports/monthly?month=2026-12" \
+  -H "X-User-ID: 1"
+```
+
+```json
+{
+  "month": "2026-12",
+  "income": 75000,
+  "expenses": 1500.50,
+  "net": 73499.50,
+  "categories": [
+    {"category": "groceries", "income": 0, "expenses": 1500.50},
+    {"category": "salary", "income": 75000, "expenses": 0}
+  ]
+}
+```
+
+`net` равен доходам за месяц за вычетом расходов. Операции без категории входят
+в группу с пустым названием. Если за месяц нет операций, суммы равны нулю,
+а `categories` содержит пустой массив.
+
 ---
 
 ## 💻 Работа с интерактивным CLI
@@ -263,11 +305,11 @@ Login 1
 Logged in as user 1
 
 Enter a command:
-Add_Incoming 50000 salary
+Add_Incoming 50000 salary 2026-12-01
 Added transaction #1
 
 Enter a command:
-Add_Outgoing 1200 groceries
+Add_Outgoing 1200 groceries 2026-12-15
 Added transaction #2
 
 Enter a command:
@@ -276,11 +318,11 @@ Balance: 48800.00
 
 Enter a command:
 All_By_Type incoming
-#1  incoming  50000.00  salary
+#1  incoming  50000.00  salary  2026-12-01
 
 Enter a command:
 All_By_Category groceries
-#2  outgoing  1200.00   groceries
+#2  outgoing  1200.00   groceries  2026-12-15
 
 Enter a command:
 Edit_Transaction 2 1500 food
@@ -292,6 +334,15 @@ Deleted transaction #2
 
 Enter a command:
 exit
+```
+
+Для работы с датами в CLI доступны следующие команды.
+
+```text
+Add_Outgoing 1500.50 groceries 2026-12-15
+Edit_Transaction 2 1500.50 groceries 2026-12-14
+All_By_Period 2026-12-01 2026-12-31
+Monthly_Report 2026-12
 ```
 
 ---

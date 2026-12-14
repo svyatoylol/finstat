@@ -8,23 +8,27 @@ import (
 )
 
 func handleAddTransaction(ctx context.Context, args []string, txType transaction.TransactionType, svc *transaction.Service, sess *Session) {
-	if len(args) < 2 {
-		fmt.Println("usage: Add_Incoming|Add_Outgoing <amount> <category>")
+	if len(args) < 2 || len(args) > 3 {
+		fmt.Println("usage: Add_Incoming|Add_Outgoing <amount> <category> [YYYY-MM-DD]")
 		return
 	}
 
-	amount, err := strconv.ParseFloat(args[0], 64)
+	amount, err := transaction.ParseAmount(args[0])
 	if err != nil {
-		fmt.Println("invalid amount:", args[0])
+		printError(err)
 		return
 	}
 
-	saved, err := svc.AddTransaction(ctx, transaction.Transaction{
+	input := transaction.Transaction{
 		UserID:   sess.UserID,
 		Type:     txType,
 		Amount:   amount,
 		Category: args[1],
-	})
+	}
+	if len(args) == 3 {
+		input.Date = args[2]
+	}
+	saved, err := svc.AddTransaction(ctx, input)
 	if err != nil {
 		printError(err)
 		return
@@ -54,8 +58,8 @@ func handleDeleteTransaction(ctx context.Context, args []string, svc *transactio
 }
 
 func handleEditTransaction(ctx context.Context, args []string, svc *transaction.Service, sess *Session) {
-	if len(args) < 3 {
-		fmt.Println("usage: Edit_Transaction <id> <amount> <category>")
+	if len(args) < 3 || len(args) > 4 {
+		fmt.Println("usage: Edit_Transaction <id> <amount> <category> [YYYY-MM-DD]")
 		return
 	}
 
@@ -65,9 +69,9 @@ func handleEditTransaction(ctx context.Context, args []string, svc *transaction.
 		return
 	}
 
-	amount, err := strconv.ParseFloat(args[1], 64)
+	amount, err := transaction.ParseAmount(args[1])
 	if err != nil {
-		fmt.Println("invalid amount:", args[1])
+		printError(err)
 		return
 	}
 
@@ -79,6 +83,10 @@ func handleEditTransaction(ctx context.Context, args []string, svc *transaction.
 
 	existing.Amount = amount
 	existing.Category = args[2]
+	existing.Date = ""
+	if len(args) == 4 {
+		existing.Date = args[3]
+	}
 
 	updated, err := svc.UpdateTransaction(ctx, sess.UserID, existing)
 	if err != nil {
