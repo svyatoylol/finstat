@@ -38,10 +38,14 @@ func (r *PostgresRepository) CapitalItems(ctx context.Context, userID int64) ([]
 		       source_account_id, funded_from_default, closed_on, destination_account_id, payout
 		FROM capital_items WHERE user_id = $1
 		UNION ALL SELECT 0, 'bank', 'Основной', 0, NULL, NULL, NULL, NULL, FALSE, NULL, NULL, NULL
+	), entries AS (
+		SELECT account_id, CASE WHEN type = 'incoming' THEN amount ELSE -amount END AS delta
+		FROM transactions WHERE user_id = $1
+		UNION ALL SELECT from_account_id, -amount FROM account_transfers WHERE user_id = $1
+		UNION ALL SELECT to_account_id, amount FROM account_transfers WHERE user_id = $1
 	), activity AS (
-		SELECT COALESCE(account_id, 0) AS account_id,
-		       SUM(CASE WHEN type = 'incoming' THEN amount ELSE -amount END) AS delta
-		FROM transactions WHERE user_id = $1 GROUP BY COALESCE(account_id, 0)
+		SELECT COALESCE(account_id, 0) AS account_id, SUM(delta) AS delta
+		FROM entries GROUP BY COALESCE(account_id, 0)
 	)
 	SELECT ` + capitalColumns + `, COALESCE(activity.delta, 0)
 	FROM items LEFT JOIN activity ON activity.account_id = items.id ORDER BY items.id`

@@ -54,6 +54,7 @@ func NewHandler(service *transaction.Service) http.Handler {
 	mux.HandleFunc("GET /capital/items/{id}", server.capitalDetails)
 	mux.HandleFunc("PUT /capital/investments/{id}/value", server.setInvestmentValue)
 	mux.HandleFunc("POST /capital/deposits/{id}/close", server.closeDeposit)
+	mux.HandleFunc("POST /transfers", server.createTransfer)
 	return mux
 }
 
@@ -280,12 +281,14 @@ func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, transaction.ErrNotFound), errors.Is(err, transaction.ErrCapitalNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, transaction.ErrDepositMaturity), errors.Is(err, transaction.ErrDepositClosed):
+	case errors.Is(err, transaction.ErrDepositMaturity), errors.Is(err, transaction.ErrDepositClosed),
+		errors.Is(err, transaction.ErrTransferConflict):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrInvalidType),
 		errors.Is(err, transaction.ErrInvalidDate), errors.Is(err, transaction.ErrInvalidPeriod),
 		errors.Is(err, transaction.ErrInvalidMonth), errors.Is(err, transaction.ErrCapitalInput),
-		errors.Is(err, transaction.ErrCapitalRange):
+		errors.Is(err, transaction.ErrCapitalRange), errors.Is(err, transaction.ErrTransferAccounts),
+		errors.Is(err, transaction.ErrTransferKey):
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))

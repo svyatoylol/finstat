@@ -19,4 +19,5 @@ type Repository interface {
 	CapitalItems(ctx context.Context, userID int64) ([]CapitalItem, error)
 	SetInvestmentValue(ctx context.Context, userID, id int64, amount Money) (CapitalItem, error)
 	CloseCapitalDeposit(ctx context.Context, userID, id, destination int64, date string, payout Money) (CapitalItem, error)
+	AddTransfer(ctx context.Context, userID int64, transfer Transfer, key string) (Transfer, bool, error)
 }

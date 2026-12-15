@@ -52,6 +52,11 @@ func (r *memoryRepository) CapitalItems(_ context.Context, userID int64) ([]Capi
 			activity[id] = activity[id].sub(tx.Amount)
 		}
 	}
+	for _, entry := range r.transfers[userID] {
+		transfer := entry.transfer
+		activity[transfer.FromAccountID] = activity[transfer.FromAccountID].sub(transfer.Amount)
+		activity[transfer.ToAccountID] = activity[transfer.ToAccountID].add(transfer.Amount)
+	}
 	for i := range items {
 		items[i].activity = activity[items[i].ID]
 	}

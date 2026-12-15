@@ -10,15 +10,20 @@ import (
 var _ Repository = (*memoryRepository)(nil)
 
 type memoryRepository struct {
-	mu            sync.Mutex
-	data          []Transaction
-	nextID        int64
-	capital       map[int64][]CapitalItem
-	nextCapitalID int64
+	mu             sync.Mutex
+	data           []Transaction
+	nextID         int64
+	capital        map[int64][]CapitalItem
+	nextCapitalID  int64
+	transfers      map[int64][]memoryTransfer
+	nextTransferID int64
 }
 
 func NewMemoryRepository() *memoryRepository {
-	return &memoryRepository{nextID: 1, capital: make(map[int64][]CapitalItem), nextCapitalID: 1}
+	return &memoryRepository{
+		nextID: 1, capital: make(map[int64][]CapitalItem), nextCapitalID: 1,
+		transfers: make(map[int64][]memoryTransfer), nextTransferID: 1,
+	}
 }
 
 func (r *memoryRepository) Add(_ context.Context, t Transaction) (Transaction, error) {
