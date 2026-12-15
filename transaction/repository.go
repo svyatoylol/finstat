@@ -22,4 +22,5 @@ type Repository interface {
 	AddTransfer(ctx context.Context, userID int64, transfer Transfer, key string) (Transfer, bool, error)
 	ListTransfers(ctx context.Context, userID int64, filter TransferFilter) ([]Transfer, error)
 	GetTransfer(ctx context.Context, userID, id int64) (Transfer, error)
+	ReverseTransfer(ctx context.Context, userID, id int64, date string) (Transfer, bool, error)
 }

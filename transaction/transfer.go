@@ -12,6 +12,7 @@ var (
 	ErrTransferConflict = errors.New("Idempotency-Key has already been used for a different transfer")
 	ErrTransferNotFound = errors.New("transfer not found")
 	ErrTransferFilter   = errors.New("invalid transfer history filter")
+	ErrReverseReversal  = errors.New("a reversal cannot be reversed")
 )
 
 type Transfer struct {
@@ -20,6 +21,8 @@ type Transfer struct {
 	ToAccountID   int64  `json:"to_account_id"`
 	Amount        Money  `json:"amount"`
 	Date          string `json:"date"`
+	ReversalOfID  int64  `json:"reversal_of_id,omitempty"`
+	ReversedByID  int64  `json:"reversed_by_id,omitempty"`
 }
 
 const maxTransferPageSize = 200
@@ -44,6 +47,8 @@ func (s *Service) CreateTransfer(ctx context.Context, userID int64, transfer Tra
 		return Transfer{}, false, ErrTransferKey
 	}
 	transfer.Date = s.today()
+	transfer.ReversalOfID = 0
+	transfer.ReversedByID = 0
 	return s.repo.AddTransfer(ctx, userID, transfer, key)
 }
 
@@ -65,4 +70,8 @@ func (s *Service) ListTransfers(ctx context.Context, userID int64, filter Transf
 
 func (s *Service) GetTransfer(ctx context.Context, userID, id int64) (Transfer, error) {
 	return s.repo.GetTransfer(ctx, userID, id)
+}
+
+func (s *Service) ReverseTransfer(ctx context.Context, userID, id int64) (Transfer, bool, error) {
+	return s.repo.ReverseTransfer(ctx, userID, id, s.today())
 }

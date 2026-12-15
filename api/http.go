@@ -57,6 +57,7 @@ func NewHandler(service *transaction.Service) http.Handler {
 	mux.HandleFunc("POST /transfers", server.createTransfer)
 	mux.HandleFunc("GET /transfers", server.listTransfers)
 	mux.HandleFunc("GET /transfers/{id}", server.transferDetails)
+	mux.HandleFunc("POST /transfers/{id}/reverse", server.reverseTransfer)
 	return mux
 }
 
@@ -285,7 +286,7 @@ func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, transaction.ErrTransferNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, transaction.ErrDepositMaturity), errors.Is(err, transaction.ErrDepositClosed),
-		errors.Is(err, transaction.ErrTransferConflict):
+		errors.Is(err, transaction.ErrTransferConflict), errors.Is(err, transaction.ErrReverseReversal):
 		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrInvalidType),
 		errors.Is(err, transaction.ErrInvalidDate), errors.Is(err, transaction.ErrInvalidPeriod),

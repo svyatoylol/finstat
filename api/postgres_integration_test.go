@@ -105,6 +105,12 @@ func TestPostgresTransferHistory(t *testing.T) {
 	testTransferHistory(t, NewHandler(transaction.NewService(transaction.NewPostgresRepository(db))))
 }
 
+func TestPostgresTransferReversal(t *testing.T) {
+	ctx, db := openPostgresTestSchema(t)
+	applyPostgresMigrations(t, ctx, db)
+	testTransferReversal(t, NewHandler(transaction.NewService(transaction.NewPostgresRepository(db))))
+}
+
 func openPostgresTestSchema(t *testing.T) (context.Context, *sql.DB) {
 	t.Helper()
 	dsn := os.Getenv("FINSTAT_TEST_POSTGRES_URL")
