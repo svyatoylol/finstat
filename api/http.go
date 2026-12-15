@@ -15,19 +15,21 @@ type Server struct {
 }
 
 type transactionRequest struct {
-	Type     transaction.TransactionType `json:"type"`
-	Amount   transaction.Money           `json:"amount"`
-	Category string                      `json:"category"`
-	Date     string                      `json:"date"`
+	Type      transaction.TransactionType `json:"type"`
+	Amount    transaction.Money           `json:"amount"`
+	Category  string                      `json:"category"`
+	Date      string                      `json:"date"`
+	AccountID *int64                      `json:"account_id"`
 }
 
 type transactionResponse struct {
-	ID       int64                       `json:"id"`
-	UserID   int64                       `json:"user_id"`
-	Type     transaction.TransactionType `json:"type"`
-	Amount   transaction.Money           `json:"amount"`
-	Category string                      `json:"category"`
-	Date     *string                     `json:"date"`
+	ID        int64                       `json:"id"`
+	UserID    int64                       `json:"user_id"`
+	Type      transaction.TransactionType `json:"type"`
+	Amount    transaction.Money           `json:"amount"`
+	Category  string                      `json:"category"`
+	Date      *string                     `json:"date"`
+	AccountID int64                       `json:"account_id"`
 }
 
 type balanceResponse struct {
@@ -46,6 +48,12 @@ func NewHandler(service *transaction.Service) http.Handler {
 	mux.HandleFunc("/transactions/", server.transaction)
 	mux.HandleFunc("/balance", server.balance)
 	mux.HandleFunc("/reports/monthly", server.monthlyReport)
+	mux.HandleFunc("GET /capital", server.capitalSummary)
+	mux.HandleFunc("GET /capital/items", server.listCapital)
+	mux.HandleFunc("POST /capital/items", server.createCapitalItem)
+	mux.HandleFunc("GET /capital/items/{id}", server.capitalDetails)
+	mux.HandleFunc("PUT /capital/investments/{id}/value", server.setInvestmentValue)
+	mux.HandleFunc("POST /capital/deposits/{id}/close", server.closeDeposit)
 	return mux
 }
 
@@ -170,6 +178,14 @@ func (s *Server) listTransactions(w http.ResponseWriter, r *http.Request, userID
 	if category := r.URL.Query().Get("category"); category != "" {
 		filter.Category = &category
 	}
+	if account := r.URL.Query().Get("account_id"); account != "" {
+		id, err := strconv.ParseInt(account, 10, 64)
+		if err != nil || id < 0 {
+			writeError(w, http.StatusBadRequest, errors.New("account_id must be non-negative"))
+			return
+		}
+		filter.AccountID = &id
+	}
 
 	transactions, err := s.service.GetFiltered(r.Context(), filter)
 	if err != nil {
@@ -192,7 +208,7 @@ func (s *Server) createTransaction(w http.ResponseWriter, r *http.Request, userI
 	}
 
 	created, err := s.service.AddTransaction(r.Context(), transaction.Transaction{
-		UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date,
+		UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date, AccountID: input.AccountID,
 	})
 	if err != nil {
 		s.writeServiceError(w, err)
@@ -209,7 +225,7 @@ func (s *Server) updateTransaction(w http.ResponseWriter, r *http.Request, userI
 	}
 
 	updated, err := s.service.UpdateTransaction(r.Context(), userID, transaction.Transaction{
-		ID: id, UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date,
+		ID: id, UserID: userID, Type: input.Type, Amount: input.Amount, Category: input.Category, Date: input.Date, AccountID: input.AccountID,
 	})
 	if err != nil {
 		s.writeServiceError(w, err)
@@ -262,11 +278,14 @@ func decodeJSON(r *http.Request, value any) error {
 
 func (s *Server) writeServiceError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, transaction.ErrNotFound):
+	case errors.Is(err, transaction.ErrNotFound), errors.Is(err, transaction.ErrCapitalNotFound):
 		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, transaction.ErrDepositMaturity), errors.Is(err, transaction.ErrDepositClosed):
+		writeError(w, http.StatusConflict, err)
 	case errors.Is(err, transaction.ErrInvalidAmount), errors.Is(err, transaction.ErrInvalidType),
 		errors.Is(err, transaction.ErrInvalidDate), errors.Is(err, transaction.ErrInvalidPeriod),
-		errors.Is(err, transaction.ErrInvalidMonth):
+		errors.Is(err, transaction.ErrInvalidMonth), errors.Is(err, transaction.ErrCapitalInput),
+		errors.Is(err, transaction.ErrCapitalRange):
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))
@@ -277,6 +296,9 @@ func toResponse(t transaction.Transaction) transactionResponse {
 	response := transactionResponse{ID: t.ID, UserID: t.UserID, Type: t.Type, Amount: t.Amount, Category: t.Category}
 	if t.Date != "" {
 		response.Date = &t.Date
+	}
+	if t.AccountID != nil {
+		response.AccountID = *t.AccountID
 	}
 	return response
 }

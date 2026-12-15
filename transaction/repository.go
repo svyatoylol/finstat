@@ -15,4 +15,8 @@ type Repository interface {
 	GetMonthlyTotals(ctx context.Context, userID int64, from, to string) (MonthlyReport, error)
 	Delete(ctx context.Context, userID, id int64) error
 	Update(ctx context.Context, userID int64, t Transaction) (Transaction, error)
+	AddCapitalItem(ctx context.Context, userID int64, item CapitalItem) (CapitalItem, error)
+	CapitalItems(ctx context.Context, userID int64) ([]CapitalItem, error)
+	SetInvestmentValue(ctx context.Context, userID, id int64, amount Money) (CapitalItem, error)
+	CloseCapitalDeposit(ctx context.Context, userID, id, destination int64, date string, payout Money) (CapitalItem, error)
 }

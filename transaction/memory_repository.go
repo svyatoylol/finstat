@@ -10,23 +10,28 @@ import (
 var _ Repository = (*memoryRepository)(nil)
 
 type memoryRepository struct {
-	mu     sync.Mutex
-	data   []Transaction
-	nextID int64
+	mu            sync.Mutex
+	data          []Transaction
+	nextID        int64
+	capital       map[int64][]CapitalItem
+	nextCapitalID int64
 }
 
 func NewMemoryRepository() *memoryRepository {
-	return &memoryRepository{nextID: 1}
+	return &memoryRepository{nextID: 1, capital: make(map[int64][]CapitalItem), nextCapitalID: 1}
 }
 
 func (r *memoryRepository) Add(_ context.Context, t Transaction) (Transaction, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if !r.accountExists(t.UserID, t.AccountID) {
+		return Transaction{}, ErrCapitalNotFound
+	}
 	t.ID = r.nextID
 	r.nextID++
-	r.data = append(r.data, t)
-	return t, nil
+	r.data = append(r.data, copyTransactionAccount(t))
+	return copyTransactionAccount(t), nil
 }
 
 func (r *memoryRepository) GetByID(_ context.Context, userID, id int64) (Transaction, error) {
@@ -35,7 +40,7 @@ func (r *memoryRepository) GetByID(_ context.Context, userID, id int64) (Transac
 
 	for _, t := range r.data {
 		if t.ID == id && t.UserID == userID {
-			return t, nil
+			return copyTransactionAccount(t), nil
 		}
 	}
 	return Transaction{}, ErrNotFound
@@ -63,13 +68,16 @@ func (r *memoryRepository) GetFiltered(_ context.Context, f Filter) ([]Transacti
 		if f.AfterID > 0 && tx.ID <= f.AfterID {
 			continue
 		}
+		if f.AccountID != nil && *f.AccountID != accountNumber(tx.AccountID) {
+			continue
+		}
 		if (f.From != "" || f.To != "") && tx.Date == "" {
 			continue
 		}
 		if (f.From != "" && tx.Date < f.From) || (f.To != "" && tx.Date > f.To) {
 			continue
 		}
-		filtered = append(filtered, tx)
+		filtered = append(filtered, copyTransactionAccount(tx))
 		if len(filtered) >= limit {
 			break
 		}
@@ -150,12 +158,18 @@ func (r *memoryRepository) Update(_ context.Context, userID int64, t Transaction
 
 	for i, tx := range r.data {
 		if tx.ID == t.ID && tx.UserID == userID {
+			if !r.accountExists(userID, t.AccountID) {
+				return Transaction{}, ErrNotFound
+			}
 			t.UserID = userID
+			if t.AccountID == nil {
+				t.AccountID = tx.AccountID
+			}
 			if t.Date == "" {
 				t.Date = tx.Date
 			}
-			r.data[i] = t
-			return t, nil
+			r.data[i] = copyTransactionAccount(t)
+			return copyTransactionAccount(t), nil
 		}
 	}
 	return Transaction{}, ErrNotFound

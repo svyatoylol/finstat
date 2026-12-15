@@ -16,10 +16,15 @@ var (
 
 type Service struct {
 	repo Repository
+	now  func() time.Time
 }
 
 func NewService(repo Repository) *Service {
-	return &Service{repo: repo}
+	return &Service{repo: repo, now: time.Now}
+}
+
+func (s *Service) today() string {
+	return s.now().Format(time.DateOnly)
 }
 
 func validate(t Transaction) error {
@@ -48,7 +53,7 @@ func (s *Service) AddTransaction(ctx context.Context, t Transaction) (Transactio
 		return Transaction{}, err
 	}
 	if t.Date == "" {
-		t.Date = time.Now().Format(time.DateOnly)
+		t.Date = s.today()
 	}
 	return s.repo.Add(ctx, t)
 }

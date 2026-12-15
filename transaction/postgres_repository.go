@@ -19,20 +19,25 @@ func NewPostgresRepository(db *sql.DB) *PostgresRepository {
 	return &PostgresRepository{db: db}
 }
 
-const selectColumns = `id, user_id, type, amount, category, COALESCE(to_char(operation_date, 'YYYY-MM-DD'), '')`
+const selectColumns = `id, user_id, type, amount, category, COALESCE(to_char(operation_date, 'YYYY-MM-DD'), ''), account_id`
 
 func scanTransaction(row interface{ Scan(...any) error }) (Transaction, error) {
 	var t Transaction
-	err := row.Scan(&t.ID, &t.UserID, &t.Type, &t.Amount, &t.Category, &t.Date)
+	err := row.Scan(&t.ID, &t.UserID, &t.Type, &t.Amount, &t.Category, &t.Date, &t.AccountID)
 	return t, err
 }
 
 func (r *PostgresRepository) Add(ctx context.Context, t Transaction) (Transaction, error) {
-	const q = `INSERT INTO transactions (user_id, type, amount, category, operation_date)
-	           VALUES ($1, $2, $3, $4, NULLIF($5, '')::date)
+	const q = `INSERT INTO transactions (user_id, type, amount, category, operation_date, account_id)
+	           SELECT $1::bigint, $2::text, $3::numeric, $4::text, NULLIF($5, '')::date, NULLIF($6::bigint, 0)
+	           WHERE $6 IS NULL OR $6 = 0 OR EXISTS (
+	               SELECT 1 FROM capital_items WHERE user_id = $1 AND id = $6 AND kind IN ('bank', 'cash', 'savings'))
 	           RETURNING ` + selectColumns
 
-	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.UserID, t.Type, t.Amount, t.Category, t.Date))
+	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.UserID, t.Type, t.Amount, t.Category, t.Date, t.AccountID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrCapitalNotFound
+	}
 	if err != nil {
 		return Transaction{}, fmt.Errorf("insert transaction: %w", err)
 	}
@@ -75,6 +80,10 @@ func (r *PostgresRepository) GetFiltered(ctx context.Context, f Filter) ([]Trans
 	if f.To != "" {
 		args = append(args, f.To)
 		query += fmt.Sprintf(" AND operation_date <= $%d::date", len(args))
+	}
+	if f.AccountID != nil {
+		args = append(args, *f.AccountID)
+		query += fmt.Sprintf(" AND account_id IS NOT DISTINCT FROM NULLIF($%d::bigint, 0)", len(args))
 	}
 	query += " ORDER BY id"
 	limit := f.Limit
@@ -175,11 +184,14 @@ func (r *PostgresRepository) Delete(ctx context.Context, userID, id int64) error
 
 func (r *PostgresRepository) Update(ctx context.Context, userID int64, t Transaction) (Transaction, error) {
 	const q = `UPDATE transactions SET type = $1, amount = $2, category = $3,
-	               operation_date = COALESCE(NULLIF($4, '')::date, operation_date)
+	               operation_date = COALESCE(NULLIF($4, '')::date, operation_date),
+	               account_id = CASE WHEN $7::bigint IS NULL THEN account_id ELSE NULLIF($7, 0) END
 	           WHERE id = $5 AND user_id = $6
+	           AND ($7 IS NULL OR $7 = 0 OR EXISTS (
+	               SELECT 1 FROM capital_items WHERE user_id = $6 AND id = $7 AND kind IN ('bank', 'cash', 'savings')))
 	           RETURNING ` + selectColumns
 
-	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.Type, t.Amount, t.Category, t.Date, t.ID, userID))
+	out, err := scanTransaction(r.db.QueryRowContext(ctx, q, t.Type, t.Amount, t.Category, t.Date, t.ID, userID, t.AccountID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Transaction{}, ErrNotFound
 	}

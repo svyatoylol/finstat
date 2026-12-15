@@ -84,6 +84,7 @@ func handleEditTransaction(ctx context.Context, args []string, svc *transaction.
 	existing.Amount = amount
 	existing.Category = args[2]
 	existing.Date = ""
+	existing.AccountID = nil
 	if len(args) == 4 {
 		existing.Date = args[3]
 	}
