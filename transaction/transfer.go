@@ -10,6 +10,8 @@ var (
 	ErrTransferAccounts = errors.New("source and destination must be different non-negative account IDs")
 	ErrTransferKey      = errors.New("Idempotency-Key must be at most 128 bytes")
 	ErrTransferConflict = errors.New("Idempotency-Key has already been used for a different transfer")
+	ErrTransferNotFound = errors.New("transfer not found")
+	ErrTransferFilter   = errors.New("invalid transfer history filter")
 )
 
 type Transfer struct {
@@ -18,6 +20,16 @@ type Transfer struct {
 	ToAccountID   int64  `json:"to_account_id"`
 	Amount        Money  `json:"amount"`
 	Date          string `json:"date"`
+}
+
+const maxTransferPageSize = 200
+
+type TransferFilter struct {
+	AccountID *int64
+	From      string
+	To        string
+	AfterID   int64
+	Limit     int
 }
 
 func (s *Service) CreateTransfer(ctx context.Context, userID int64, transfer Transfer, key string) (Transfer, bool, error) {
@@ -38,4 +50,19 @@ func (s *Service) CreateTransfer(ctx context.Context, userID int64, transfer Tra
 func (t Transfer) sameMovement(other Transfer) bool {
 	return t.FromAccountID == other.FromAccountID && t.ToAccountID == other.ToAccountID &&
 		t.Amount.cents.Cmp(&other.Amount.cents) == 0
+}
+
+func (s *Service) ListTransfers(ctx context.Context, userID int64, filter TransferFilter) ([]Transfer, error) {
+	if filter.AfterID < 0 || filter.Limit < 1 || filter.Limit > maxTransferPageSize ||
+		(filter.AccountID != nil && *filter.AccountID < 0) {
+		return nil, ErrTransferFilter
+	}
+	if err := validatePeriod(filter.From, filter.To); err != nil {
+		return nil, err
+	}
+	return s.repo.ListTransfers(ctx, userID, filter)
+}
+
+func (s *Service) GetTransfer(ctx context.Context, userID, id int64) (Transfer, error) {
+	return s.repo.GetTransfer(ctx, userID, id)
 }

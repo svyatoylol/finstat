@@ -63,13 +63,20 @@ func (s *Service) GetAllByType(ctx context.Context, userID int64, tType Transact
 }
 
 func (s *Service) GetFiltered(ctx context.Context, f Filter) ([]Transaction, error) {
-	if (f.From != "" && !validDate(f.From)) || (f.To != "" && !validDate(f.To)) {
-		return nil, ErrInvalidDate
-	}
-	if f.From != "" && f.To != "" && f.From > f.To {
-		return nil, ErrInvalidPeriod
+	if err := validatePeriod(f.From, f.To); err != nil {
+		return nil, err
 	}
 	return s.repo.GetFiltered(ctx, f)
+}
+
+func validatePeriod(from, to string) error {
+	if (from != "" && !validDate(from)) || (to != "" && !validDate(to)) {
+		return ErrInvalidDate
+	}
+	if from != "" && to != "" && from > to {
+		return ErrInvalidPeriod
+	}
+	return nil
 }
 
 func validDate(value string) bool {

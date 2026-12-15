@@ -19,6 +19,9 @@ var capitalMigration string
 //go:embed 004_account_transfers.sql
 var accountTransfersMigration string
 
+//go:embed 005_transfer_history.sql
+var transferHistoryMigration string
+
 func Apply(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -35,7 +38,9 @@ func Apply(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 
-	for index, migration := range []string{InitialMigration, operationDateMigration, capitalMigration, accountTransfersMigration} {
+	for index, migration := range []string{
+		InitialMigration, operationDateMigration, capitalMigration, accountTransfersMigration, transferHistoryMigration,
+	} {
 		version := index + 1
 		result, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING`, version)
 		if err != nil {

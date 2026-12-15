@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fin-stat/transaction"
 	"net/http"
+	"strconv"
 )
 
 func (s *Server) createTransfer(w http.ResponseWriter, r *http.Request) {
@@ -36,4 +37,54 @@ func (s *Server) createTransfer(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, transfer)
+}
+
+func (s *Server) listTransfers(w http.ResponseWriter, r *http.Request) {
+	userID, ok := capitalUser(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	filter := transaction.TransferFilter{From: query.Get("from"), To: query.Get("to")}
+	var err error
+	if filter.Limit, err = queryInt(r, "limit", transaction.DefaultPageSize); err != nil {
+		writeError(w, http.StatusBadRequest, transaction.ErrTransferFilter)
+		return
+	}
+	if filter.AfterID, err = queryInt64(r, "after_id", 0); err != nil {
+		writeError(w, http.StatusBadRequest, transaction.ErrTransferFilter)
+		return
+	}
+	if value := query.Get("account_id"); value != "" {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, transaction.ErrTransferFilter)
+			return
+		}
+		filter.AccountID = &id
+	}
+	transfers, err := s.service.ListTransfers(r.Context(), userID, filter)
+	if err != nil {
+		s.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, transfers)
+}
+
+func (s *Server) transferDetails(w http.ResponseWriter, r *http.Request) {
+	userID, ok := capitalUser(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusBadRequest, errors.New("invalid transfer id"))
+		return
+	}
+	transfer, err := s.service.GetTransfer(r.Context(), userID, id)
+	if err != nil {
+		s.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, transfer)
 }
